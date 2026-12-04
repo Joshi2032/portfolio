@@ -1,5 +1,5 @@
 // Technical note shown inside the avocado project dialog.
-// Source: the project's technical manual (v3.1, November 2026).
+// Source: the project's technical manual and status document (v3.6, November 2026).
 export const note = {
   es: {
     title: "Nota técnica",
@@ -19,6 +19,7 @@ export const note = {
         title: "Por qué en cascada",
         body: [
           "Primero un detector YOLO11n (640 px) encuentra los aguacates. Después, dos clasificadores YOLO11n-cls (224 px, unos 1.5 M de parámetros) ven el recorte de cada uno: uno decide la variedad y otro la madurez.",
+          "Desde la v3.3 hay dos detectores a elegir: el de caja (YOLO11n) y el de silueta (YOLO11n-seg), que dibuja el contorno del fruto y calcula la caja a partir de él. Los dos alimentan a los mismos clasificadores.",
         ],
         list: [
           "Datos: las fotos de variedad y las de madurez vienen de datasets distintos, y muchas no traen cajas. Un detector multiclase necesitaría las dos etiquetas en cada caja, y esos datos no existen.",
@@ -60,6 +61,7 @@ export const note = {
           rows: [
             ["Detector v3", "Encontrar aguacates", "Ajuste fino desde v2 en dos etapas; la segunda, 30 épocas sin early stopping.", "mAP50 0.980 en fuentes que v2 nunca vio · 0% de hojas marcadas"],
             ["Detector v3.1", "Encontrar aguacates en fotos de celular", "Ajuste fino de v3 con primeros planos, frutos partidos y frutas parecidas. 25 épocas.", "77.3% de aguacates encontrados en fotos reales (v3: 54.5%)"],
+            ["Detector con silueta (v3.3)", "Encontrar cada aguacate y su contorno", "YOLO11n-seg desde el modelo preentrenado, 30 épocas en 3 h 24 min. Las siluetas las recortó SAM 2.1 en la PC sobre 15,652 imágenes.", "79.5% de aguacates encontrados en el teléfono (Caja: 75.0%)"],
             ["Variedad", "Hass o Fuerte", "YOLO11n-cls, 224 px, fondos aleatorios y aumentos de brillo, desenfoque y JPEG.", "93.7% en Hass de fuentes externas (umbral 0.75)"],
             ["Madurez", "Verde, maduro o pasado", "YOLO11n-cls, 224 px, 7 fuentes; casi sin aumento de tono, porque el color es la señal.", "86.3% en 1,709 recortes de validación"],
           ],
@@ -85,19 +87,24 @@ export const note = {
             ["Variedad correcta, donde se conoce", "3 de 17", "11 de 19"],
           ],
         },
+        after: [
+          "La misma regla sacó de la app a la v3.2: encontraba más aguacates (81.8%), pero cubría menos fruto, tenía una falsa alarma más y perdía una foto del usuario. Con 44 aguacates, una foto mueve el resultado 2 puntos, así que no había evidencia de mejora.",
+          "El modo Silueta sí pasó: medido con las salidas del propio teléfono en 53 fotos, encuentra el 79.5% de los aguacates contra 75.0% de Caja, ajusta mejor la caja (IoU 0.743 contra 0.712), tiene una falsa alarma menos y detecta las 12 fotos del usuario (Caja, 10). Se entrega como opción; Caja sigue por defecto.",
+        ],
       },
       {
         id: "telefono",
         title: "En el teléfono",
         body: [
-          "La app Flutter corre los tres modelos TFLite en un isolate, para no trabar la interfaz.",
+          "La app Flutter corre los modelos TFLite en un isolate, para no trabar la interfaz. Todo se midió en un OnePlus 10T (Snapdragon 8+ Gen 1) con fotos que el modelo nunca vio.",
         ],
         list: [
-          "El preprocesado va directo del frame YUV de la cámara al tensor de 640×640, ya rotado y con letterbox, en una sola pasada: de 28.6 a 7.4 ms por frame.",
+          "Analizar una foto bajó de 169 a 115 ms (144 ms con Silueta). En vivo subió de 3.2 a 7.5 imágenes por segundo con modelos reconvertidos, XNNPACK y un detector de 480 px solo para En vivo, porque con la cámara abierta el teléfono baja el procesador a la mitad.",
+          "La GPU daba cajas distintas por un defecto en los archivos de los modelos. Corregido, da las mismas que el procesador (82 de 82) y En vivo llega a unas 12 imágenes por segundo. Si la GPU no carga o no coincide, la app vuelve al procesador y lo avisa.",
           "Solo se clasifican los aguacates nuevos, los inestables o los que llevan 15 frames sin revisarse. El límite de recortes por frame se ajusta solo entre 3 y 6 según lo que tarda cada celular.",
           "Un tracker suaviza las cajas y las probabilidades entre frames, así la etiqueta no parpadea.",
-          "En el escaneo 360°, una firma visual detecta cuándo el aguacate dio la vuelta completa y la cierra sola. La variedad y la madurez salen del voto de todas las capturas.",
-          "Si no hay red, las fotos y los escaneos se guardan en el celular y se suben después.",
+          "En el escaneo 360°, la app mide el giro siguiendo cuánto se desplaza la textura de la piel entre imágenes (menos de 1 ms por imagen), guarda una captura cada 30° y cierra sola la vuelta. Con tres videos reales cerró sola en las seis pruebas; la versión que comparaba el parecido con la cara inicial, en una. La variedad y la madurez salen del voto de todas las capturas.",
+          "Si no hay red, las fotos y los escaneos se guardan en el celular, aparecen en el Historial como «Solo en el celular» y se suben solos al volver la conexión.",
         ],
       },
       {
@@ -106,28 +113,30 @@ export const note = {
         body: [
           "Un script en Python aplica la misma cascada a webcams, cámaras IP por RTSP (con reconexión automática), Raspberry Pi y Jetson, con el mismo preprocesado que la app. Cada cierto tiempo guarda un evento en Supabase, que aparece en el historial de la app con el filtro Cámara.",
           "En una PC de escritorio, solo con CPU, procesa una imagen en 85 ms con TFLite (unas 10 por segundo). Para inspección en bodega bastan de 2 a 5.",
+          "Estado: se probó en la PC con fotos. Todavía no se ha probado con una cámara instalada en una línea real, ni en una Raspberry Pi o un Jetson.",
         ],
       },
       {
         id: "resultados",
         title: "Resultados",
         stats: [
-          { value: "77.3%", label: "aguacates encontrados en fotos reales" },
-          { value: "86.9%", label: "del fruto cubierto por la caja" },
+          { value: "79.5%", label: "aguacates encontrados en el teléfono, modo Silueta" },
+          { value: "0.12 s", label: "por foto en el teléfono, sin internet" },
           { value: "0%", label: "fotos de hojas marcadas como aguacate" },
         ],
         body: [
           "En madurez, la confusión principal es entre maduro y pasado: las fuentes no coinciden del todo en dónde termina «maduro». Casi nunca confunde verde con pasado (9 de 857).",
           "Limitación conocida: la madurez se aprendió sobre todo de Hass, que cambia de verde a morado. Fuerte se queda verde al madurar, así que en Fuerte la madurez por color no es confiable.",
+          "Puntos débiles: con aguacates amontonados encuentra menos de la mitad (47.6% en 82 frutos juntos), la variedad en fotos reales acierta 11 de 19, y todo se midió en un solo teléfono de gama alta.",
         ],
       },
       {
         id: "sigue",
         title: "Qué sigue",
         list: [
-          "Más fotos reales del entorno de uso: es lo que más mejora el detector.",
-          "Un ciclo semanal de casos difíciles: desde el historial se reporta un error, se revisa en una página y entra al siguiente entrenamiento.",
-          "Un detector más grande para el modo Foto y más variedades, como Criollo, fotografiadas con el propio escaneo 360°.",
+          "Fotos propias: 30 o más aguacates distintos y montones reales. Sin eso, otro reentrenamiento difícilmente mejora y no se podría medir bien.",
+          "Agrandar el test real y probar la GPU y la batería en teléfonos de gama media.",
+          "Llevarlo a una línea: banda transportadora con luz controlada y el resultado por puerto serial a un microcontrolador que separe la fruta.",
         ],
       },
     ],
@@ -149,7 +158,8 @@ export const note = {
         id: "architecture",
         title: "Why a cascade",
         body: [
-          "First a YOLO11n detector (640 px) finds the avocados. Then two YOLO11n-cls classifiers (224 px, about 1.5 M parameters) look at each crop: one decides variety and the other ripeness.",
+          "First a YOLO11n detector (640 px) finds the avocados. Then two YOLO11n-cls classifiers (224 px, about 1.5 M parameters) look at each crop: one decides the variety and the other the ripeness.",
+          "Since v3.3 there are two detectors to choose from: the box one (YOLO11n) and the silhouette one (YOLO11n-seg), which draws the fruit's outline and derives the box from it. Both feed the same classifiers.",
         ],
         list: [
           "Data: the variety photos and the ripeness photos come from different datasets, and many have no boxes. A multiclass detector would need both labels on every box, and that data does not exist.",
@@ -191,6 +201,7 @@ export const note = {
           rows: [
             ["Detector v3", "Find avocados", "Fine-tune from v2 in two stages; the second ran 30 epochs without early stopping.", "mAP50 0.980 on sources v2 never saw · 0% of leaves marked"],
             ["Detector v3.1", "Find avocados in phone photos", "Fine-tune of v3 with close-ups, cut fruit, and look-alike fruit. 25 epochs.", "77.3% of avocados found in real photos (v3: 54.5%)"],
+            ["Silhouette detector (v3.3)", "Find each avocado and its outline", "YOLO11n-seg from the pretrained model, 30 epochs in 3 h 24 min. SAM 2.1 cut out the silhouettes on the PC across 15,652 images.", "79.5% of avocados found on the phone (Box: 75.0%)"],
             ["Variety", "Hass or Fuerte", "YOLO11n-cls, 224 px, random backgrounds and brightness, blur, and JPEG augmentation.", "93.7% on Hass from external sources (0.75 threshold)"],
             ["Ripeness", "Unripe, ripe, or overripe", "YOLO11n-cls, 224 px, 7 sources; almost no hue augmentation, since colour is the signal.", "86.3% on 1,709 validation crops"],
           ],
@@ -216,19 +227,24 @@ export const note = {
             ["Correct variety, where known", "3 of 17", "11 of 19"],
           ],
         },
+        after: [
+          "The same rule kept v3.2 out of the app: it found more avocados (81.8%), but covered less of the fruit, had one more false alarm, and lost one of the user's photos. With 44 avocados one photo moves the result 2 points, so there was no evidence of an improvement.",
+          "Silhouette mode did pass: measured with the phone's own outputs on 53 photos, it finds 79.5% of avocados against 75.0% for Box, fits the box better (IoU 0.743 vs 0.712), has one false alarm fewer, and detects all 12 of the user's photos (Box, 10). It ships as an option; Box stays the default.",
+        ],
       },
       {
         id: "phone",
         title: "On the phone",
         body: [
-          "The Flutter app runs the three TFLite models in an isolate so the interface never stalls.",
+          "The Flutter app runs the TFLite models in an isolate so the interface never stalls. Everything was measured on a OnePlus 10T (Snapdragon 8+ Gen 1) with photos the model never saw.",
         ],
         list: [
-          "Preprocessing goes straight from the camera's YUV frame to the 640×640 tensor, already rotated and letterboxed, in a single pass: from 28.6 to 7.4 ms per frame.",
+          "Analysing a photo went from 169 to 115 ms (144 ms with Silhouette). Live went from 3.2 to 7.5 frames per second with reconverted models, XNNPACK, and a 480 px detector just for Live, because with the camera open the phone halves its CPU speed.",
+          "The GPU gave different boxes because of a defect in the model files. Once fixed, it gives the same boxes as the CPU (82 of 82) and Live reaches about 12 frames per second. If the GPU fails to load or disagrees, the app falls back to the CPU and says so.",
           "Only new, unstable, or stale avocados (15 frames without a check) get classified. The crops-per-frame limit adjusts itself between 3 and 6 based on how long each phone takes.",
           "A tracker smooths boxes and probabilities across frames, so the label does not flicker.",
-          "In the 360° scan, a visual signature detects when the avocado has turned all the way around and closes the scan. Variety and ripeness come from a vote across every capture.",
-          "Without a network, photos and scans are kept on the phone and uploaded later.",
+          "In the 360° scan, the app measures the turn by tracking how far the skin's texture moves between frames (under 1 ms per frame), saves a capture every 30°, and closes the turn by itself. With three real videos it closed on its own in all six tests; the version that compared similarity with the starting face, in one. Variety and ripeness come from a vote across every capture.",
+          "Without a network, photos and scans are kept on the phone, show in the History as “Only on this phone”, and upload by themselves when the connection returns.",
         ],
       },
       {
@@ -237,28 +253,30 @@ export const note = {
         body: [
           "A Python script applies the same cascade to webcams, IP cameras over RTSP (with automatic reconnect), Raspberry Pi, and Jetson, with the same preprocessing as the app. Every so often it saves an event to Supabase, which shows up in the app's history under the Camera filter.",
           "On a desktop PC, CPU only, it processes an image in 85 ms with TFLite (about 10 per second). Warehouse inspection needs 2 to 5.",
+          "Status: tested on the PC with photos. It has not yet been tested with a camera installed on a real line, nor on a Raspberry Pi or a Jetson.",
         ],
       },
       {
         id: "results",
         title: "Results",
         stats: [
-          { value: "77.3%", label: "avocados found in real photos" },
-          { value: "86.9%", label: "of the fruit covered by the box" },
+          { value: "79.5%", label: "avocados found on the phone, Silhouette mode" },
+          { value: "0.12 s", label: "per photo on the phone, offline" },
           { value: "0%", label: "leaf photos marked as avocado" },
         ],
         body: [
           "For ripeness, the main mix-up is ripe versus overripe: the sources do not fully agree on where “ripe” ends. It almost never confuses unripe with overripe (9 of 857).",
           "Known limitation: ripeness was learned mostly from Hass, which turns from green to purple. Fuerte stays green as it ripens, so colour-based ripeness is not reliable for Fuerte.",
+          "Weak spots: with piled-up avocados it finds fewer than half (47.6% of 82 fruits together), variety on real photos is right 11 of 19 times, and everything was measured on a single high-end phone.",
         ],
       },
       {
         id: "next",
         title: "What's next",
         list: [
-          "More real photos from where it is used: that is what improves the detector most.",
-          "A weekly hard-case loop: an error is reported from the history, reviewed on a page, and goes into the next training run.",
-          "A larger detector for Photo mode and more varieties, such as Criollo, photographed with the 360° scan itself.",
+          "My own photos: 30 or more different avocados and real piles. Without them, another retraining is unlikely to improve and could not be measured well.",
+          "A bigger real-photo test, and testing the GPU and battery on mid-range phones.",
+          "Taking it to a line: a conveyor belt with controlled lighting and the result sent over a serial port to a microcontroller that sorts the fruit.",
         ],
       },
     ],

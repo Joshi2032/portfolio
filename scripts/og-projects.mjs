@@ -26,8 +26,8 @@ const PLATES = {
 const SHOTS = {
   aguacate: {
     img: "proyectos/aguacate/en-vivo.webp",
-    es: { lede: "Tres modelos YOLO11n en cascada: Hass o Fuerte, y verde, maduro o pasado.", lead: "77.3% en fotos reales" },
-    en: { lede: "Three cascaded YOLO11n models: Hass or Fuerte, and unripe, ripe, or overripe.", lead: "77.3% on real photos" },
+    es: { lede: "Tres modelos YOLO11n en cascada: Hass o Fuerte, y verde, maduro o pasado.", lead: "79.5% en el teléfono" },
+    en: { lede: "Three cascaded YOLO11n models: Hass or Fuerte, and unripe, ripe, or overripe.", lead: "79.5% on the phone" },
   },
 };
 
